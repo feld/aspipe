@@ -13,6 +13,9 @@ go build -o aspipe
 # Download databases (required first time)
 ./aspipe --download
 
+# Update databases (refresh to latest versions)
+./aspipe --update
+
 # Look up IPs
 echo "8.8.8.8" | ./aspipe
 echo "1.1.1.1" | ./aspipe
@@ -36,6 +39,7 @@ echo "8.8.8.8" | ./aspipe --format csv
 
 Options:
   --download          Download required databases
+  --update            Update/refresh databases (re-download latest versions)
   --format FORMAT     Output format: simple (default), csv, json, tsv
   --country-db PATH   Path to country database (default: ~/.ipblocker/dbs/ip-to-country.mmdb)
   --asn-db PATH       Path to ASN database (default: ~/.ipblocker/dbs/ip-to-asn.mmdb)

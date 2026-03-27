@@ -67,6 +67,7 @@ type LookupResult struct {
 
 func main() {
 	downloadFlag := flag.Bool("download", false, "Download required databases")
+	updateFlag := flag.Bool("update", false, "Update/refresh databases (re-download latest versions)")
 	formatFlag := flag.String("format", "simple", "Output format: simple, csv, json, tsv")
 	countryDBFlag := flag.String("country-db", countryDBPath, "Path to country database")
 	asnDBFlag := flag.String("asn-db", asnDBPath, "Path to ASN database")
@@ -77,12 +78,16 @@ func main() {
 	countryDBPath = *countryDBFlag
 	asnDBPath = *asnDBFlag
 
-	if *downloadFlag {
+	if *downloadFlag || *updateFlag {
 		if err := downloadDatabases(); err != nil {
 			fmt.Fprintf(os.Stderr, "Error downloading databases: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Fprintln(os.Stderr, "All databases downloaded successfully!")
+		if *updateFlag {
+			fmt.Fprintln(os.Stderr, "All databases updated successfully!")
+		} else {
+			fmt.Fprintln(os.Stderr, "All databases downloaded successfully!")
+		}
 		return
 	}
 

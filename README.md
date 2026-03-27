@@ -45,8 +45,8 @@ Options:
   --download          Download required databases
   --update            Update/refresh databases (re-download latest versions)
   --format FORMAT     Output format: simple (default), csv, json, tsv
-  --country-db PATH   Path to country database (default: ~/.ipblocker/dbs/ip-to-country.mmdb)
-  --asn-db PATH       Path to ASN database (default: ~/.ipblocker/dbs/ip-to-asn.mmdb)
+  --country-db PATH   Path to country database (default: ~/.aspipe/dbs/ip-to-country.mmdb)
+  --asn-db PATH       Path to ASN database (default: ~/.aspipe/dbs/ip-to-asn.mmdb)
   -H                  Skip CSV/TSV header row
 ```
 

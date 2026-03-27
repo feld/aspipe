@@ -27,13 +27,33 @@ cat <<EOF | ./aspipe
 203.0.113.1
 EOF
 
-# Note: If you experience buffering issues, use stdbuf to force line buffering.                   │
-# This may be needed for other commands in the pipeline (e.g., awk):                   │
+# Note: If you experience buffering issues, use stdbuf to force line buffering.
+# This may be needed for other commands in the pipeline (e.g., awk):
 some-command | stdbuf -oL awk '{print $2}' | ./aspipe
 
 # Different output formats
 echo "8.8.8.8" | ./aspipe --format json
 echo "8.8.8.8" | ./aspipe --format csv
+```
+
+If you're not piping the output of aspipe elsewhere, it will show a summary of the top 10 ASes:
+
+```bash
+=== AS Summary (top 10) ===
+Total IPs processed: 702
+
+ASN              Hits        %  Organization
+----------------------------------------------------------------------
+AS199739           19     2.7%  Earthlink-DMCC-IQ
+AS136907           16     2.3%  HWCLOUDS-AS-AP
+AS203214           12     1.7%  HulumTele
+AS36903            11     1.6%  MT-MPLS
+AS9121              9     1.3%  TTNet
+AS8452              6     0.9%  TE-AS
+AS36925             6     0.9%  ASMedi
+AS27947             6     0.9%  Telconet S.A
+AS9038              6     0.9%  BAT-AS9038
+AS10620             6     0.9%  Telmex Colombia S.A.
 ```
 
 ## Usage

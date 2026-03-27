@@ -27,6 +27,10 @@ cat <<EOF | ./aspipe
 203.0.113.1
 EOF
 
+# Note: If you experience buffering issues, use stdbuf to force line buffering.                   │
+# This may be needed for other commands in the pipeline (e.g., awk):                   │
+some-command | stdbuf -oL awk '{print $2}' | ./aspipe
+
 # Different output formats
 echo "8.8.8.8" | ./aspipe --format json
 echo "8.8.8.8" | ./aspipe --format csv

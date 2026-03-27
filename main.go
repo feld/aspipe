@@ -337,8 +337,8 @@ func printSummary() {
 		return stats[i].Count > stats[j].Count
 	})
 
-	// Limit to top 50
-	maxDisplay := 50
+	// Limit to top 10
+	maxDisplay := 10
 	if len(stats) < maxDisplay {
 		maxDisplay = len(stats)
 	}

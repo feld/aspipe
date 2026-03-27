@@ -17,10 +17,14 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/oschwald/maxminddb-golang/v2"
+	"golang.org/x/term"
 )
 
 const (
@@ -64,6 +68,20 @@ type LookupResult struct {
 	CountryName     string `json:"country_name"`
 	ContinentCode   string `json:"continent_code"`
 }
+
+// ASStats tracks statistics for a single AS
+type ASStats struct {
+	ASN    string
+	Name   string
+	Org    string
+	Count  int
+}
+
+// Global stats tracking
+var (
+	asStats = make(map[string]*ASStats)
+	totalHits int
+)
 
 func main() {
 	downloadFlag := flag.Bool("download", false, "Download required databases")
@@ -117,6 +135,10 @@ func main() {
 			delim, delim, delim, delim, delim, delim)
 	}
 
+	// Set up signal handling for Ctrl+C
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+
 	// Read IPs from stdin with streaming (4KB buffer, line-by-line processing)
 	reader := bufio.NewReader(os.Stdin)
 	for {
@@ -140,6 +162,9 @@ func main() {
 			processIP(countryDB, asnDB, ip, *formatFlag)
 		}
 	}
+
+	// Print summary on exit
+	printSummary()
 }
 
 func processIP(countryDB, asnDB *maxminddb.Reader, ipStr string, format string) {
@@ -149,6 +174,20 @@ func processIP(countryDB, asnDB *maxminddb.Reader, ipStr string, format string) 
 		return
 	}
 	fmt.Println(formatResult(result, format))
+
+	// Track AS stats
+	totalHits++
+	if result.ASN != "" {
+		key := result.ASN
+		if _, exists := asStats[key]; !exists {
+			asStats[key] = &ASStats{
+				ASN:  result.ASN,
+				Name: result.ASName,
+				Org:  result.ASOrg,
+			}
+		}
+		asStats[key].Count++
+	}
 }
 
 func downloadDatabases() error {
@@ -274,5 +313,45 @@ func formatResult(r *LookupResult, format string) string {
 		}
 
 		return fmt.Sprintf("%s | %s | %s", r.IP, asStr, countryStr)
+	}
+}
+
+func printSummary() {
+	if totalHits == 0 {
+		return
+	}
+
+	// Only show summary if stdout is a terminal (not piped/redirected)
+	if !term.IsTerminal(int(os.Stdout.Fd())) {
+		return
+	}
+
+	// Convert map to slice for sorting
+	var stats []*ASStats
+	for _, s := range asStats {
+		stats = append(stats, s)
+	}
+
+	// Sort by count (descending)
+	sort.Slice(stats, func(i, j int) bool {
+		return stats[i].Count > stats[j].Count
+	})
+
+	// Print summary
+	fmt.Fprintln(os.Stderr, "\n=== AS Summary ===")
+	fmt.Fprintf(os.Stderr, "Total IPs processed: %d\n\n", totalHits)
+	fmt.Fprintf(os.Stderr, "%-12s %8s %8s  %s\n", "ASN", "Hits", "%", "Organization")
+	fmt.Fprintln(os.Stderr, strings.Repeat("-", 70))
+
+	for _, s := range stats {
+		pct := float64(s.Count) / float64(totalHits) * 100
+		name := s.Name
+		if name == "" {
+			name = s.Org
+		}
+		if name == "" {
+			name = "unknown"
+		}
+		fmt.Fprintf(os.Stderr, "AS%-10s %8d %7.1f%%  %s\n", s.ASN, s.Count, pct, name)
 	}
 }

@@ -345,7 +345,7 @@ func printSummary() {
 	stats = stats[:maxDisplay]
 
 	// Print summary
-	fmt.Fprintln(os.Stderr, "\n=== AS Summary ===")
+	fmt.Fprintln(os.Stderr, "\n=== AS Summary (top 10) ===")
 	fmt.Fprintf(os.Stderr, "Total IPs processed: %d\n\n", totalHits)
 	fmt.Fprintf(os.Stderr, "%-12s %8s %8s  %s\n", "ASN", "Hits", "%", "Organization")
 	fmt.Fprintln(os.Stderr, strings.Repeat("-", 70))

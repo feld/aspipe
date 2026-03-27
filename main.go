@@ -1,0 +1,259 @@
+// aspipe - IP Address to ASN/Country Lookup Tool
+//
+// Reads IP addresses from stdin and outputs AS number, organization, and country info.
+// Uses MMDB databases from https://github.com/iplocate/ip-address-databases
+//
+// License: CC BY-SA 4.0 for database files
+// This code: MIT license
+
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/oschwald/maxminddb-golang/v2"
+)
+
+const (
+	userAgent = "ipblocker-ip-lookup/1.0"
+)
+
+var (
+	countryDBPath = filepath.Join(os.Getenv("HOME"), ".ipblocker", "dbs", "ip-to-country.mmdb")
+	asnDBPath     = filepath.Join(os.Getenv("HOME"), ".ipblocker", "dbs", "ip-to-asn.mmdb")
+)
+
+// Database URLs
+var dbURLs = map[string]string{
+	"country": "https://github.com/iplocate/ip-address-databases/raw/refs/heads/main/ip-to-country/ip-to-country.mmdb",
+	"asn":     "https://github.com/iplocate/ip-address-databases/raw/refs/heads/main/ip-to-asn/ip-to-asn.mmdb",
+}
+
+// Country record structure
+type CountryRecord struct {
+	ContinentCode string `maxminddb:"continent_code"`
+	CountryCode   string `maxminddb:"country_code"`
+	CountryName   string `maxminddb:"country_name"`
+}
+
+// ASN record structure
+type ASNRecord struct {
+	ASN    string `maxminddb:"asn"`
+	Name   string `maxminddb:"name"`
+	Org    string `maxminddb:"org"`
+	Domain string `maxminddb:"domain"`
+}
+
+// LookupResult holds combined lookup results
+type LookupResult struct {
+	IP              string `json:"ip"`
+	ASN             string `json:"asn"`
+	ASName          string `json:"as_name"`
+	ASOrg           string `json:"as_org"`
+	ASDomain        string `json:"as_domain"`
+	CountryCode     string `json:"country_code"`
+	CountryName     string `json:"country_name"`
+	ContinentCode   string `json:"continent_code"`
+}
+
+func main() {
+	downloadFlag := flag.Bool("download", false, "Download required databases")
+	formatFlag := flag.String("format", "simple", "Output format: simple, csv, json, tsv")
+	countryDBFlag := flag.String("country-db", countryDBPath, "Path to country database")
+	asnDBFlag := flag.String("asn-db", asnDBPath, "Path to ASN database")
+	noHeaderFlag := flag.Bool("H", false, "Skip CSV/TSV header row")
+	flag.Parse()
+
+	// Use flag paths if provided
+	countryDBPath = *countryDBFlag
+	asnDBPath = *asnDBFlag
+
+	if *downloadFlag {
+		if err := downloadDatabases(); err != nil {
+			fmt.Fprintf(os.Stderr, "Error downloading databases: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Fprintln(os.Stderr, "All databases downloaded successfully!")
+		return
+	}
+
+	// Open databases
+	countryDB, err := maxminddb.Open(countryDBPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error opening country database: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Download databases with: %s --download\n", os.Args[0])
+		os.Exit(1)
+	}
+	defer countryDB.Close()
+
+	asnDB, err := maxminddb.Open(asnDBPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error opening ASN database: %v\n", err)
+		os.Exit(1)
+	}
+	defer asnDB.Close()
+
+	// Print header for CSV/TSV
+	if (*formatFlag == "csv" || *formatFlag == "tsv") && !*noHeaderFlag {
+		delim := ","
+		if *formatFlag == "tsv" {
+			delim = "\t"
+		}
+		fmt.Printf("ip%sasn%sas_name%sas_org%scountry_code%scountry_name%scontinent_code\n",
+			delim, delim, delim, delim, delim, delim)
+	}
+
+	// Read IPs from stdin
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		ip := strings.TrimSpace(scanner.Text())
+		if ip == "" || strings.HasPrefix(ip, "#") {
+			continue
+		}
+
+		result, err := lookupIP(countryDB, asnDB, ip)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error looking up %s: %v\n", ip, err)
+			continue
+		}
+
+		fmt.Println(formatResult(result, *formatFlag))
+	}
+
+	if err := scanner.Err(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error reading stdin: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func downloadDatabases() error {
+	dbDir := filepath.Dir(countryDBPath)
+	if err := os.MkdirAll(dbDir, 0755); err != nil {
+		return fmt.Errorf("creating directory: %w", err)
+	}
+
+	// Create HTTP client that follows redirects
+	client := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return fmt.Errorf("too many redirects")
+			}
+			return nil
+		},
+	}
+
+	for name, url := range dbURLs {
+		dest := countryDBPath
+		if name == "asn" {
+			dest = asnDBPath
+		}
+
+		fmt.Fprintf(os.Stderr, "Downloading %s...\n", filepath.Base(dest))
+
+		req, err := http.NewRequest("GET", url, nil)
+		if err != nil {
+			return fmt.Errorf("creating request: %w", err)
+		}
+		req.Header.Set("User-Agent", userAgent)
+
+		resp, err := client.Do(req)
+		if err != nil {
+			return fmt.Errorf("downloading %s: %w", name, err)
+		}
+
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			return fmt.Errorf("downloading %s: HTTP %s", name, resp.Status)
+		}
+
+		out, err := os.Create(dest)
+		if err != nil {
+			resp.Body.Close()
+			return fmt.Errorf("creating file: %w", err)
+		}
+
+		written, err := io.Copy(out, resp.Body)
+		out.Close()
+		resp.Body.Close()
+
+		if err != nil {
+			return fmt.Errorf("writing file: %w", err)
+		}
+
+		fmt.Fprintf(os.Stderr, "Downloaded %s (%d bytes)\n", filepath.Base(dest), written)
+	}
+
+	return nil
+}
+
+func lookupIP(countryDB, asnDB *maxminddb.Reader, ipStr string) (*LookupResult, error) {
+	ip, err := netip.ParseAddr(ipStr)
+	if err != nil {
+		return nil, fmt.Errorf("invalid IP address: %w", err)
+	}
+
+	result := &LookupResult{
+		IP: ipStr,
+	}
+
+	// Look up country info
+	var country CountryRecord
+	if r := countryDB.Lookup(ip); r.Found() {
+		if err := r.Decode(&country); err == nil {
+			result.CountryCode = country.CountryCode
+			result.CountryName = country.CountryName
+			result.ContinentCode = country.ContinentCode
+		}
+	}
+
+	// Look up ASN info
+	var asn ASNRecord
+	if r := asnDB.Lookup(ip); r.Found() {
+		if err := r.Decode(&asn); err == nil {
+			result.ASN = asn.ASN
+			result.ASName = asn.Name
+			result.ASOrg = asn.Org
+			result.ASDomain = asn.Domain
+		}
+	}
+
+	return result, nil
+}
+
+func formatResult(r *LookupResult, format string) string {
+	switch format {
+	case "json":
+		data, _ := json.Marshal(r)
+		return string(data)
+	case "csv":
+		return fmt.Sprintf("%s,%s,%s,%s,%s,%s,%s",
+			r.IP, r.ASN, r.ASName, r.ASOrg, r.CountryCode, r.CountryName, r.ContinentCode)
+	case "tsv":
+		return fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s",
+			r.IP, r.ASN, r.ASName, r.ASOrg, r.CountryCode, r.CountryName, r.ContinentCode)
+	default: // simple
+		asStr := "AS: unknown"
+		if r.ASN != "" {
+			asStr = fmt.Sprintf("AS: AS%s", r.ASN)
+			if r.ASName != "" {
+				asStr += fmt.Sprintf(" (%s)", r.ASName)
+			}
+		}
+
+		countryStr := "Country: unknown"
+		if r.CountryName != "" {
+			countryStr = fmt.Sprintf("Country: %s (%s)", r.CountryName, r.CountryCode)
+		}
+
+		return fmt.Sprintf("%s | %s | %s", r.IP, asStr, countryStr)
+	}
+}

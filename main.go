@@ -112,27 +112,38 @@ func main() {
 			delim, delim, delim, delim, delim, delim)
 	}
 
-	// Read IPs from stdin
-	scanner := bufio.NewScanner(os.Stdin)
-	for scanner.Scan() {
-		ip := strings.TrimSpace(scanner.Text())
-		if ip == "" || strings.HasPrefix(ip, "#") {
-			continue
+	// Read IPs from stdin with streaming (4KB buffer, line-by-line processing)
+	reader := bufio.NewReader(os.Stdin)
+	for {
+		line, err := reader.ReadBytes('\n')
+		if err == io.EOF {
+			if len(line) > 0 {
+				ip := strings.TrimSpace(string(line))
+				if ip != "" && !strings.HasPrefix(ip, "#") {
+					processIP(countryDB, asnDB, ip, *formatFlag)
+				}
+			}
+			break
 		}
-
-		result, err := lookupIP(countryDB, asnDB, ip)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error looking up %s: %v\n", ip, err)
-			continue
+			fmt.Fprintf(os.Stderr, "Error reading stdin: %v\n", err)
+			os.Exit(1)
 		}
 
-		fmt.Println(formatResult(result, *formatFlag))
+		ip := strings.TrimSpace(string(line))
+		if ip != "" && !strings.HasPrefix(ip, "#") {
+			processIP(countryDB, asnDB, ip, *formatFlag)
+		}
 	}
+}
 
-	if err := scanner.Err(); err != nil {
-		fmt.Fprintf(os.Stderr, "Error reading stdin: %v\n", err)
-		os.Exit(1)
+func processIP(countryDB, asnDB *maxminddb.Reader, ipStr string, format string) {
+	result, err := lookupIP(countryDB, asnDB, ipStr)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error looking up %s: %v\n", ipStr, err)
+		return
 	}
+	fmt.Println(formatResult(result, format))
 }
 
 func downloadDatabases() error {
@@ -232,7 +243,10 @@ func lookupIP(countryDB, asnDB *maxminddb.Reader, ipStr string) (*LookupResult, 
 func formatResult(r *LookupResult, format string) string {
 	switch format {
 	case "json":
-		data, _ := json.Marshal(r)
+		data, err := json.Marshal(r)
+		if err != nil {
+			return fmt.Sprintf(`{"error": "failed to marshal result: %v"}`, err)
+		}
 		return string(data)
 	case "csv":
 		return fmt.Sprintf("%s,%s,%s,%s,%s,%s,%s",

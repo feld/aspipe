@@ -28,12 +28,12 @@ import (
 )
 
 const (
-	userAgent = "ipblocker-ip-lookup/1.0"
+	userAgent = "aspipe-ip-lookup/1.0"
 )
 
 var (
-	countryDBPath = filepath.Join(os.Getenv("HOME"), ".ipblocker", "dbs", "ip-to-country.mmdb")
-	asnDBPath     = filepath.Join(os.Getenv("HOME"), ".ipblocker", "dbs", "ip-to-asn.mmdb")
+	countryDBPath = filepath.Join(os.Getenv("HOME"), ".aspipe", "dbs", "ip-to-country.mmdb")
+	asnDBPath     = filepath.Join(os.Getenv("HOME"), ".aspipe", "dbs", "ip-to-asn.mmdb")
 )
 
 // Database URLs

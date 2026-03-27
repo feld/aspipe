@@ -337,6 +337,13 @@ func printSummary() {
 		return stats[i].Count > stats[j].Count
 	})
 
+	// Limit to top 50
+	maxDisplay := 50
+	if len(stats) < maxDisplay {
+		maxDisplay = len(stats)
+	}
+	stats = stats[:maxDisplay]
+
 	// Print summary
 	fmt.Fprintln(os.Stderr, "\n=== AS Summary ===")
 	fmt.Fprintf(os.Stderr, "Total IPs processed: %d\n\n", totalHits)
